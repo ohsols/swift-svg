@@ -53,11 +53,20 @@ try {
   git(["clone", "--depth", "1", "--branch", BRANCH, authUrl(SOURCE, sourceToken), sourceDir], temp);
   git(["clone", "--depth", "1", "--branch", BRANCH, authUrl(TARGET, targetToken), targetDir], temp);
 
+  // Never publish readable client source or the obfuscator to this (public) repo.
+  const EXCLUDE = new Set(["src", "build"]);
   fs.cpSync(sourceDir, targetDir, {
     recursive: true,
     force: true,
-    filter: (sourcePath) => path.basename(sourcePath) !== ".git"
+    filter: (sourcePath) => {
+      if (path.basename(sourcePath) === ".git") return false;
+      const rel = path.relative(sourceDir, sourcePath);
+      const top = rel.split(path.sep)[0];
+      return !EXCLUDE.has(top);
+    }
   });
+  // Drop them from the target too, in case an earlier sync committed them.
+  for (const dir of EXCLUDE) fs.rmSync(path.join(targetDir, dir), { recursive: true, force: true });
 
   git(["add", "-A"], targetDir);
   const changes = git(["status", "--porcelain"], targetDir);
