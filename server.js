@@ -6,6 +6,7 @@ const usage = require('./usage');
 const ailog = require('./ailog');
 const spotify = require('./spotify');
 const notFound = require('./server/notfound');
+const aifilter = require('./server/aifilter');
 
 const SERVER_TRUST_PROXY = process.env.TRUST_PROXY;
 
@@ -195,6 +196,11 @@ app.post('/api/ai/chat/completions', express.json({ limit: '1mb' }), async (req,
     logIt({ status: 'limit', error: `daily ${what} limit` });
     return res.status(429).json({ error: { message: `You've used today's AI ${what}. They reset at 00:00 UTC.${more}`, code: 'token_limit' }, usage: usage.summary(meterKey, plus) });
   }
+  const flagged = aifilter.check(messages);
+  if (flagged) {
+    logIt({ status: 'blocked', error: `filter: ${flagged.cat}` });
+    return res.status(400).json({ error: { message: aifilter.MESSAGE[flagged.cat], code: 'blocked' } });
+  }
   let counted = false, usedModel = '', replyText = () => '', stopped = false;
   const count = (r) => {
     if (counted) return; counted = true; usage.record(meterKey, r);
@@ -232,7 +238,7 @@ app.post('/api/ai/chat/completions', express.json({ limit: '1mb' }), async (req,
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${P.key}` },
           body: JSON.stringify({
             model: route.upstreamId,
-            messages,
+            messages: [{ role: 'system', content: aifilter.SYSTEM }, ...messages],
             stream: stream !== false,
             ...(stream !== false ? { stream_options: { include_usage: true } } : {}),
           }),

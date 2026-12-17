@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "node --check server.js && node build/pages.mjs",
-    "lint": "node --check server.js",
+    "build": "node --check server.js && node --check usage.js && node --check ailog.js && node --check spotify.js && node --check server/notfound.js && node --check server/aifilter.js && node build/pages.mjs",
+    "lint": "node --check server.js && node --check usage.js && node --check ailog.js && node --check spotify.js && node --check server/notfound.js && node --check server/aifilter.js",
     "test": "echo \"Error: no test specified\" && exit 1",
     "obfuscate": "node build/obfuscate.mjs"
   },
