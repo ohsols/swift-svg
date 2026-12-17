@@ -3078,7 +3078,7 @@ html.reduce-motion .tab-bars i { animation: none; }
 @media (max-width: 700px) { .url-sc { display: none; } .tabs { max-width: 40%; } .tab.on .tab-t { display: none; } .tab.on { padding: 0 7px; } }
 
 /* ===================================================================== screen cloak & startup cloak */
-.intro-cloak { position: fixed; inset: 0; z-index: 2147483646; background: #fff; opacity: 1; transition: opacity .2s ease; }
+.intro-cloak { position: fixed; inset: 0; z-index: 2147483646; background: #fff; }
 .intro-cloak.done { opacity: 0; pointer-events: none; }
 .intro-cloak iframe { display: block; width: 100%; height: 100%; border: 0; }
 .screen-cloak { position: fixed; inset: 0; z-index: 2147483647; background: #fff; opacity: 0; visibility: hidden; pointer-events: none; }
