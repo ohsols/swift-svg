@@ -19,6 +19,7 @@ MAX_MSG = 2000
 
 # permission bits (the client reads the same ones)
 P_MSG, P_ROLES, P_ANNOUNCE, P_BANS, P_CHANNELS, P_MODERATE = 1, 2, 4, 8, 16, 32
+EVERYONE_PER_DAY = max(1, int(os.environ.get('SWIFT_EVERYONE_PER_DAY', '1') or 1))   # @everyone/@here pings a day for staff below Above All
 ROLES = [  # id, name, colour, position, permissions
     (1, 'Owner', '#ffcf7a', 100, 63),
     (2, 'Admin', '#8fa8ff', 50, P_MSG | P_ROLES | P_ANNOUNCE | P_BANS | P_CHANNELS | P_MODERATE),
@@ -365,10 +366,17 @@ def has_slur(text):
 # chat shows inline (same list as MEDIA_HOSTS in chat.js). Staff (announce / moderate) can still post links.
 _LINK_RE = re.compile(r'(?i)\b(?:https?://|www\.)\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|gg|xyz|top|me|co|tv|ly|app|dev|site|online|info|ru|uk|us|ca|de|fr|link|sh|to|cc|club|live|store|fun|pro|biz|lol|dpdns|pages|vercel|onion)(?:/\S*)?\b')
 _MEDIA_OK = re.compile(r'(?i)^(?:https?://)?(?:media\d*\.giphy\.com|i\.giphy\.com|giphy\.com|media\.tenor\.com|c\.tenor\.com|tenor\.com|i\.imgur\.com|cdn\.discordapp\.com|media\.discordapp\.net)(?:/|$)')
+# Only swift's own links get through (swift://... in-app links never look like web links, and swift's sites below),
+# for staff too. Above All (position 100) can post anything. SWIFT_LINK_HOSTS lists swift's sites, comma separated.
+SWIFT_LINK_HOSTS = [h.strip().lower() for h in os.environ.get('SWIFT_LINK_HOSTS', 'swifton.top,nicherealty.org').split(',') if h.strip()]
+def _swift_link(link):
+    host = re.sub(r'(?i)^(?:https?://)?(?:www\.)?', '', link).split('/')[0].split('?')[0].split('#')[0].split(':')[0].lower()
+    return any(host == h or host.endswith('.' + h) for h in SWIFT_LINK_HOSTS)
 def check_links(u, text):
-    if setting('block_links', '1') == '0' or perms(u['id']) & (P_ANNOUNCE | P_MODERATE): return
+    if setting('block_links', '1') == '0' or position(u['id']) >= 100: return
     for m in _LINK_RE.finditer(text):
-        if not _MEDIA_OK.match(m.group(0)): raise Err(400, "Links can't be sent in chat. GIFs from Giphy or Tenor are fine.")
+        if not _MEDIA_OK.match(m.group(0)) and not _swift_link(m.group(0)):
+            raise Err(400, "Only swift links can be sent in chat. GIFs from Giphy or Tenor are fine.")
 
 def clean_text(text):
     parts = _KEEP_RE.split(text)
@@ -820,6 +828,16 @@ def post_message(h):
         if setting('gifs_members', '1') == '0' and re.search(r'(giphy\.com|tenor\.com)', text, re.I):
             raise Err(403, 'GIFs are turned off for Members right now.')
     if too_many(f'post:{u["id"]}', 5, 5): raise Err(429, 'Slow down a moment.')
+    # @everyone / @here: staff only, checked before the message is saved; staff get EVERYONE_PER_DAY a day (counted
+    # from their messages of the last 24 hours, so a restart doesn't reset it). Above All (position 100) has no limit.
+    if re.search(r'@(everyone|here)\b', text):
+        if not perms(u['id']) & (P_ANNOUNCE | P_MODERATE): raise Err(403, 'Only staff can ping @everyone or @here.')
+        if position(u['id']) < 100:
+            day_ago = now_ms() - 86400000
+            sent = q("select created_at from messages where user_id=? and created_at>? and (body like '%@everyone%' or body like '%@here%') order by created_at", u['id'], day_ago).fetchall()
+            if len(sent) >= EVERYONE_PER_DAY:
+                hours = int((sent[0]['created_at'] + 86400000 - now_ms()) / 3600000) + 1
+                raise Err(429, f"Staff can ping @everyone or @here {EVERYONE_PER_DAY} time{'s' if EVERYONE_PER_DAY != 1 else ''} a day. Try again in {hours} hour{'s' if hours != 1 else ''}.")
     if now_ms() - u['created_at'] < 10 * 60 * 1000 and too_many(f'new:{u["id"]}', 30, 4): raise Err(429, 'New accounts can send a few messages every 30 seconds.')
     reply = b.get('reply_to') if isinstance(b.get('reply_to'), int) else None
     cur = q('insert into messages(channel,user_id,body,reply_to,created_at) values(?,?,?,?,?)', ch, u['id'], text, reply, now_ms())
@@ -886,6 +904,9 @@ def edit_message(h, mid):
     if len(text) > MAX_MSG: raise Err(400, f'Messages are at most {MAX_MSG} characters.')
     text = clean_text(text)
     check_links(u, text)
+    # an edit can't add @everyone / @here (that would skip the staff check and the hourly limit)
+    if re.search(r'@(everyone|here)\b', text) and not re.search(r'@(everyone|here)\b', m['body'] or '') and position(u['id']) < 100:
+        raise Err(403, 'Ping @everyone or @here in a new message, not an edit.')
     q('update messages set body=?, edited_at=?, updated_at=? where id=?', text, now_ms(), now_ms(), m['id'])
     h.send(200, {'message': shape(one('select * from messages where id=?', m['id']), u['id'])})
 

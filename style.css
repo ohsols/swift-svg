@@ -3084,3 +3084,21 @@ html.reduce-motion .tab-bars i { animation: none; }
 .screen-cloak { position: fixed; inset: 0; z-index: 2147483647; background: #fff; opacity: 0; visibility: hidden; pointer-events: none; }
 .screen-cloak.open { opacity: 1; visibility: visible; pointer-events: auto; cursor: default; }
 .screen-cloak iframe { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
+
+/* ===================================================================== watch together (movies → chat) */
+.mv-share-sub { margin: 0; font-size: 13px; color: var(--mist); }
+.mv-share-list { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow: auto; margin: 0 -6px; padding: 0 6px; }
+.mv-share-list .dc-mlabel { margin: 8px 0 4px; }
+.mv-share-opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 10px; background: none; color: var(--paper); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.mv-share-opt:hover { background: rgba(255,255,255,.06); }
+.mv-share-opt > svg:first-child { width: 18px; height: 18px; color: var(--mist); margin: 0 4px; }
+.mv-share-opt img, .mv-share-opt .dc-av { width: 26px; height: 26px; border-radius: 50%; flex: none; }
+.mv-share-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-share-opt > svg:last-child { width: 16px; height: 16px; color: var(--sky); opacity: 0; }
+.mv-share-opt.picked { background: color-mix(in srgb, var(--sky) 14%, transparent); }
+.mv-share-opt.picked > svg:last-child { opacity: 1; }
+.mv-share-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.mv-share-err { margin: 0 auto 0 0; font-size: 12.5px; color: var(--danger); }
+.dc-watch { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 2px 2px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--sky); color: var(--sky-ink); font: inherit; font-size: 12.5px; font-weight: 700; vertical-align: middle; cursor: pointer; }
+.dc-watch:hover { filter: brightness(1.08); }
+.dc-watch svg { width: 13px; height: 13px; }
