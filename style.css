@@ -287,7 +287,7 @@ body.home-intro .discord-widget { opacity: 0; }
 
 /* ===================================================================== games */
 .games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 28px 20px; padding-top: 28px; }
-.game { display: flex; flex-direction: column; gap: 10px; min-width: 0; color: inherit; text-decoration: none; outline: none; }
+.game { display: flex; flex-direction: column; gap: 10px; min-width: 0; color: inherit; text-decoration: none; outline: none; background: none; border: 0; padding: 0; margin: 0; font: inherit; text-align: left; cursor: pointer; }
 .game-art { position: relative; display: block; aspect-ratio: 1; border-radius: var(--r-panel); overflow: hidden; background: var(--deep); border: 1px solid var(--wire); transition: border-color .15s, transform .25s var(--ease); }
 .game-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .game-art.is-fallback::before { content: attr(data-initials); position: absolute; inset: 0; display: grid; place-items: center; font-size: var(--t-29); font-weight: 700; color: var(--mist-2); }
