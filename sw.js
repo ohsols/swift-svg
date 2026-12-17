@@ -5,8 +5,52 @@ importScripts("/controller/controller.sw.js");
 addEventListener("fetch", (e) => {
   if ($scramjetController.shouldRoute(e)) {
     e.respondWith(routeWithErrors(e));
+    return;
   }
+  const leaked = leakedRequest(e);
+  if (leaked) e.respondWith(routeLeaked(e, leaked));
 });
+
+// A page inside the proxy (a game, a site) sometimes asks for another site's file directly, past Scramjet's
+// rewriting: an image, a script, an API call. Send those back through the proxy too, so nothing inside the
+// proxy ever loads from another site's address. Pages outside the proxy (swift itself) are left alone.
+const clientBases = new Map();   // clientId -> "/~/sj/<frame>/" for proxied pages, null for everything else
+function proxyBaseOf(url) {
+  try {
+    const u = new URL(url);
+    if (u.origin !== location.origin || !u.pathname.startsWith(PROXY_PREFIX)) return null;
+    return u.pathname.slice(0, u.pathname.lastIndexOf("/") + 1);
+  } catch { return null; }
+}
+function leakedRequest(e) {
+  const req = e.request;
+  if (!e.clientId || req.mode === "navigate" || (req.method !== "GET" && req.method !== "HEAD")) return null;
+  if (clientBases.get(e.clientId) === null) return null;
+  let u;
+  try { u = new URL(req.url); } catch { return null; }
+  if (u.origin === location.origin || (u.protocol !== "http:" && u.protocol !== "https:")) return null;
+  return u;
+}
+async function routeLeaked(e, url) {
+  let base = clientBases.get(e.clientId);
+  if (base === undefined) {
+    const client = await clients.get(e.clientId);
+    base = client ? proxyBaseOf(client.url) : null;
+    if (clientBases.size > 500) clientBases.clear();
+    clientBases.set(e.clientId, base);
+  }
+  if (!base) return fetch(e.request);
+  const req = e.request;
+  return $scramjetController.route({
+    request: {
+      url: location.origin + base + encodeURIComponent(url.href),
+      referrer: req.referrer, destination: req.destination, mode: req.mode, method: req.method,
+      headers: req.headers, body: null, cache: req.cache,
+    },
+    clientId: e.clientId,
+    resultingClientId: e.resultingClientId,
+  });
+}
 
 // When a page in the swift browser can't load, the proxy answers with plain text ("Internal Service Worker
 // Error: ...") or an empty 502, which shows as raw text or a blank page. For pages (not images, scripts...)

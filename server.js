@@ -346,6 +346,38 @@ app.post('/api/ai/chat/completions', express.json({ limit: '1mb' }), async (req,
   }
 });
 
+// Game lists, fetched here so the browser only talks to swift (like Achroma's /games/v1/providers/<name>).
+// The page reads X-Games-Base to turn the list's relative image and game links into full addresses.
+const GAMES_UPSTREAMS = (process.env.GAMES_UPSTREAMS || 'https://bikesense.org,https://wisp.chillz0ne.dev')
+  .split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+const gamesCache = new Map(); // provider -> { at, base, body }
+const GAMES_CACHE_MS = 10 * 60 * 1000;
+app.get('/games/v1/providers/:name', async (req, res) => {
+  const name = String(req.params.name || '');
+  if (!/^[a-z0-9_-]{1,40}$/i.test(name)) return res.status(400).json({ error: 'Bad provider name.' });
+  const send = (hit) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('X-Games-Base', hit.base);
+    res.type('application/json').send(hit.body);
+  };
+  const cached = gamesCache.get(name);
+  if (cached && Date.now() - cached.at < GAMES_CACHE_MS) return send(cached);
+  for (const base of GAMES_UPSTREAMS) {
+    try {
+      const r = await fetch(`${base}/games/v1/providers/${name}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) continue;
+      const body = await r.text();
+      JSON.parse(body); // only pass on a real list
+      const hit = { at: Date.now(), base, body };
+      if (gamesCache.size > 100) gamesCache.clear();
+      gamesCache.set(name, hit);
+      return send(hit);
+    } catch { /* try the next one */ }
+  }
+  if (cached) return send(cached); // stale beats nothing
+  res.status(502).json({ error: "Couldn't reach the games server." });
+});
+
 app.use(express.static(path.join(__dirname), {
   extensions: ['html'],
 }));
