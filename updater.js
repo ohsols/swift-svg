@@ -54,19 +54,29 @@ try {
   git(["clone", "--depth", "1", "--branch", BRANCH, authUrl(TARGET, targetToken), targetDir], temp);
 
   // Never publish readable client source or the obfuscator to this (public) repo.
+  // build/pages.mjs is the one exception: `npm run build` needs it, and it only copies files into dist/.
   const EXCLUDE = new Set(["src", "build"]);
+  const KEEP = new Set([path.join("build", "pages.mjs")]);
   fs.cpSync(sourceDir, targetDir, {
     recursive: true,
     force: true,
     filter: (sourcePath) => {
       if (path.basename(sourcePath) === ".git") return false;
       const rel = path.relative(sourceDir, sourcePath);
+      if (rel === "build" || KEEP.has(rel)) return true;
       const top = rel.split(path.sep)[0];
       return !EXCLUDE.has(top);
     }
   });
-  // Drop them from the target too, in case an earlier sync committed them.
-  for (const dir of EXCLUDE) fs.rmSync(path.join(targetDir, dir), { recursive: true, force: true });
+  // Drop them from the target too, in case an earlier sync committed them (keeping only build/pages.mjs).
+  for (const dir of EXCLUDE) {
+    const full = path.join(targetDir, dir);
+    if (!fs.existsSync(full)) continue;
+    for (const name of fs.readdirSync(full)) {
+      if (!KEEP.has(path.join(dir, name))) fs.rmSync(path.join(full, name), { recursive: true, force: true });
+    }
+    if (!fs.readdirSync(full).length) fs.rmSync(full, { recursive: true, force: true });
+  }
 
   git(["add", "-A"], targetDir);
   const changes = git(["status", "--porcelain"], targetDir);
