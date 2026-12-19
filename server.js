@@ -390,5 +390,5 @@ app.get('/', (req, res) => {
 app.use(notFound);
 
 app.listen(PORT, HOST, () => {
-  console.log(`swift+ listening on http://${HOST}:${PORT}`);
+  console.log(`swift listening on http://${HOST}:${PORT}`);
 });
