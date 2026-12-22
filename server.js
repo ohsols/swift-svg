@@ -38,10 +38,15 @@ const EMIS_API_KEY = process.env.EMIS_API_KEY || '';
 const EMIS_DEFAULT_MODEL = process.env.EMIS_MODEL || 'gpt-oss-20b';
 // Everyone gets this model; every other model is swift+ (VIP) only.
 const FREE_MODEL = process.env.AI_FREE_MODEL || 'gpt-oss-20b';
-// If a model fails (down, erroring, timing out), the reply comes from the next one here that works.
-const BACKUP_MODELS = (process.env.AI_BACKUP_MODELS || 'deepseek-v4-flash-0731,glm-5.2,llama-3.3-70b-instruct-fp8-fast,gpt-oss-120b,gpt-5.6-luna')
-  .split(',').map((m) => m.trim()).filter(Boolean);
+// If a model fails (gone, down, erroring, timing out), the reply comes from the next GPT model that works.
+// These go first; after them, every other GPT model the providers list right now.
+const isGpt = (id) => /(^|[-_])(chat)?gpt([-_.]|$)/i.test(String(id).split('/').pop().split(':')[0]) && !/image|audio|realtime|transcribe|tts|codex/i.test(id);
+const BACKUP_MODELS = (process.env.AI_BACKUP_MODELS || 'gpt-oss-120b,gpt-5.4-mini,gpt-6-luna,oai-gpt-4o-mini,oai-gpt-4.1-mini')
+  .split(',').map((m) => m.trim()).filter((m) => m && isGpt(m));
 const deadUntil = new Map(); // model -> time it's worth trying again after failing
+let lastGood = '';           // the GPT model that answered most recently: the first one to switch to
+const AI_TRY_MS = 15000;     // how long one model gets to start answering
+const AI_TOTAL_MS = 75000;   // how long to keep switching before giving up (Cloudflare cuts off at 100s)
 
 // AI providers (OpenAI-compatible). Keys live only in .env on the server (swift-setkey sets them).
 // A provider without a key is skipped. Models are routed to the provider that listed them; a model
@@ -58,6 +63,7 @@ const AI_PROVIDERS = [
 // Models that can't hold a chat (embeddings, OCR, speech/translate-only) or are made to dodge safety rules.
 const SKIP_MODEL = /voyage-|riva-translate|glm-ocr|embed|whisper|tts|jailbreak|uncensored|psychotic/i;
 const modelRoute = new Map(); // model id shown to the page -> { provider, upstreamId }
+let routesAt = 0;             // when the lists were last read
 function providerFor(model) {
   const m = typeof model === 'string' ? model.trim() : '';
   if (m && modelRoute.has(m)) return modelRoute.get(m);
@@ -69,6 +75,8 @@ function providerFor(model) {
 async function refreshRoutes() {
   const lists = await Promise.all(AI_PROVIDERS.map(listModels));
   const seen = new Set(); const data = [];
+  if (!lists.some((l) => l.ids.length)) return { data, lists }; // couldn't read any list: keep the routes we had
+  routesAt = Date.now();
   modelRoute.clear();
   AI_PROVIDERS.forEach((p, i) => {
     for (const id of lists[i].ids) {
@@ -214,24 +222,26 @@ app.post('/api/ai/chat/completions', express.json({ limit: '1mb' }), async (req,
   };
   res.on('close', onClose);
 
-  // right after a restart nothing is known yet: look the models up before picking a provider
-  if (!modelRoute.size && AI_PROVIDERS.length > 1) await refreshRoutes().catch(() => {});
-  // The model asked for first, then the backups; models that failed in the last 2 minutes go last.
+  // Know what the providers have right now: wait for it after a restart, otherwise refresh in the background.
+  if (!modelRoute.size) await refreshRoutes().catch(() => {});
+  else if (Date.now() - routesAt > 600000) { routesAt = Date.now(); refreshRoutes().catch(() => {}); }
+  // The model asked for first, then GPT models until one answers; ones that failed lately go last.
   const now = Date.now();
   const known = (m) => !modelRoute.size || modelRoute.has(m);
-  const order = [...new Set([wanted, FREE_MODEL, ...BACKUP_MODELS])].filter((m, i) => i === 0 || known(m));
-  const tries = [...order.filter((m) => !(deadUntil.get(m) > now)), ...order.filter((m) => deadUntil.get(m) > now)].slice(0, 5);
+  const order = [...new Set([wanted, lastGood, FREE_MODEL, ...BACKUP_MODELS, ...[...modelRoute.keys()].filter(isGpt)])].filter((m) => m && known(m));
+  if (!order.length) order.push(wanted);
+  const tries = [...order.filter((m) => !(deadUntil.get(m) > now)), ...order.filter((m) => deadUntil.get(m) > now)];
   let route = providerFor(wanted);
   let P = route.provider;
   try {
-    let upstream, reader, ct, firstBytes, lastErr = null;
+    let upstream, reader, ct, firstBytes, lastErr = null, theirs = false;
     for (const m of tries) {
-      if (controller.signal.aborted) break;
+      if (controller.signal.aborted || Date.now() - now > AI_TOTAL_MS) break;
       route = providerFor(m); P = route.provider;
       const one = new AbortController();
       const stop = () => one.abort();
       controller.signal.addEventListener('abort', stop, { once: true });
-      clearTimeout(timeout); timeout = setTimeout(stop, 20000);
+      clearTimeout(timeout); timeout = setTimeout(stop, stream === false ? AI_TRY_MS * 3 : AI_TRY_MS); // not streamed: the whole reply has to finish in time
       try {
         const up = await fetch(`${P.base}/chat/completions`, {
           method: 'POST',
@@ -246,39 +256,51 @@ app.post('/api/ai/chat/completions', express.json({ limit: '1mb' }), async (req,
         });
         const c = up.headers.get('content-type') || '';
         if (!up.body) throw Object.assign(new Error(`Empty response from ${P.name}.`), { status: up.status || 502 });
-        // Peek the first chunk so HTML maintenance pages and error-only streams are caught even when status is 200.
+        // Read until real words arrive, so maintenance pages, errors sent mid-stream and empty replies
+        // are caught (and another model tried) even when the status says 200.
         const rd = up.body.getReader();
-        const first = await rd.read();
-        const fb = first.value ? Buffer.from(first.value) : Buffer.alloc(0);
-        const head = fb.toString('utf8', 0, Math.min(fb.length, 2048));
+        const got = []; let first = { done: false }, seen = '';
+        while (!first.done && seen.length < 262144) {
+          first = await rd.read();
+          if (first.value) { got.push(Buffer.from(first.value)); seen += got[got.length - 1].toString('utf8'); }
+          if (!up.ok || stream === false) continue;
+          if (/"(content|reasoning_content|reasoning|refusal)"\s*:\s*"[^"]/.test(seen) || /"error"\s*:\s*["{]/.test(seen) || isHtmlPayload(c, seen)) break;
+        }
+        const fb = Buffer.concat(got);
+        const head = seen;
+        const words = /"(content|reasoning_content|reasoning|refusal)"\s*:\s*("[^"]|\[)/.test(head) || /content_filter/.test(head);
         if (isHtmlPayload(c, head)) { rd.cancel().catch(() => {}); throw Object.assign(new Error(`${P.name} is currently down for maintenance. Please try again later.`), { status: 503 }); }
-        if (!up.ok || (first.done && !fb.length) || (/"error"\s*:/.test(head) && !/"choices"\s*:/.test(head))) {
+        if (!up.ok || (first.done && !fb.length) || (!words && first.done) || (!words && /"error"\s*:\s*["{]/.test(head))) {
           const rest = [fb];
           if (!first.done) while (true) { const { value, done } = await rd.read(); if (done) break; if (value) rest.push(Buffer.from(value)); }
           const text = Buffer.concat(rest).toString('utf8');
-          let body = null; try { body = JSON.parse(text.replace(/^data:\s*/, '')); } catch {}
-          throw Object.assign(new Error(body?.error?.message || text.slice(0, 300) || `AI service answered ${up.status}.`), { status: up.ok ? 502 : up.status, body });
+          let body = null; for (const line of [text, ...text.split('\n')]) { try { const j = JSON.parse(line.replace(/^data:\s*/, '')); if (j?.error) { body = j; break; } } catch {} }
+          throw Object.assign(new Error(body?.error?.message || (up.ok ? 'Empty reply.' : text.slice(0, 300)) || `AI service answered ${up.status}.`), { status: up.ok ? 502 : up.status, body });
         }
+        deadUntil.delete(m); usedModel = m; if (isGpt(m)) lastGood = m;
         upstream = up; reader = rd; ct = c; firstBytes = fb;
         controller.signal.removeEventListener('abort', stop);
         break;
       } catch (err) {
         controller.signal.removeEventListener('abort', stop);
         if (controller.signal.aborted) throw err; // the person left or pressed Stop
-        if (err?.status === 400 && m === wanted && tries.length > 1 && /context|too long|token/i.test(err.message)) { lastErr = err; break; } // their message is the problem, not the model
+        if (err?.status === 400 && m === wanted && tries.length > 1 && /context|too long|token/i.test(err.message)) { lastErr = err; theirs = true; break; } // their message is the problem, not the model
+        if (/content.?filter|content.?policy|moderation|flagged/i.test(err?.message || '')) { lastErr = err; theirs = true; break; } // blocked for what it says: don't shop it around
+        one.abort(); // let go of the failed connection
         lastErr = err;
-        deadUntil.set(m, Date.now() + 120000);
+        // a model that's gone stays gone for a while; anything else may be back in a couple of minutes
+        deadUntil.set(m, Date.now() + (err?.status === 404 || /not found|does not exist|no such model|unknown model|not available/i.test(err?.message || '') ? 1800000 : 120000));
+        if (lastGood === m) lastGood = '';
         console.warn(`[ai] ${m} failed (${err?.name === 'AbortError' ? 'timed out' : err?.message}); trying the next model`);
       }
     }
     clearTimeout(timeout);
     if (!upstream) {
       if (controller.signal.aborted) { logIt({ status: 'stopped', error: 'left before an answer' }); if (!res.writableEnded) res.end(); return; }
-      const st = lastErr?.status || 502;
       logIt({ status: 'error', error: lastErr?.name === 'AbortError' ? 'timed out' : lastErr?.message || 'unavailable' });
-      return res.status(st).json(lastErr?.body?.error ? lastErr.body : { error: { message: lastErr?.name === 'AbortError' ? 'AI request timed out.' : lastErr?.message || 'AI is unavailable right now.' } });
+      if (theirs) return res.status(400).json({ error: { message: lastErr.message } });
+      return res.status(503).json({ error: { message: 'The AI is down right now.', code: 'all_down' } });
     }
-    usedModel = [...modelRoute.entries()].find(([, r]) => r === route)?.[0] || route.upstreamId;
     res.setHeader('X-Swift-Model', usedModel);
 
     res.status(upstream.status);
