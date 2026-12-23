@@ -1,9 +1,0 @@
-[Unit]
-Description=Back up swift's database, media and config
-After=swift-api.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 /usr/local/bin/swift-backup
-Nice=10
-IOSchedulingClass=idle
