@@ -5,7 +5,8 @@
 (function () {
   var f = document.getElementById('f'), focus = function () { try { f.contentWindow.focus(); } catch (e) {} };
   f.addEventListener('load', focus); addEventListener('focus', focus);
-  fetch(new URL('../swift-single.html', location.href)).then(function (r) { if (!r.ok) throw r.status; return r.text(); })
+  // no-cache: ask for a newer version each time (jsDelivr lets browsers keep the old one for a week)
+  fetch(new URL('../swift-single.html', location.href), { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw r.status; return r.text(); })
     .then(function (h) { f.srcdoc = h; focus(); })
     .catch(function () { f.srcdoc = '<p style="font:18px sans-serif;text-align:center;margin-top:40vh">Could not load. Refresh to try again.</p>'; });
   setInterval(function () {
