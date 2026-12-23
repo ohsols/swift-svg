@@ -612,11 +612,10 @@ body.dc-no-members .dc-members, body.dc-dm-view .dc-members { display: none; }
 .cl-entry { margin: 0 0 12px; font-size: var(--t-15); line-height: 1.55; color: #d9ddef; }
 
 /* ===================================================================== tour + sponsor gate */
-.tour, .ad-gate { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgba(6, 8, 20, .72); pointer-events: auto; }
-.tour-card, .ad-card { width: min(420px, 100%); padding: 24px; border-radius: var(--r-panel); background: var(--deep); border: 1px solid var(--wire); display: flex; flex-direction: column; gap: 10px; box-shadow: 0 30px 70px rgba(0, 0, 0, .5); }
+.tour { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgba(6, 8, 20, .72); pointer-events: auto; }
+.tour-card { width: min(420px, 100%); padding: 24px; border-radius: var(--r-panel); background: var(--deep); border: 1px solid var(--wire); display: flex; flex-direction: column; gap: 10px; box-shadow: 0 30px 70px rgba(0, 0, 0, .5); }
 .tour-card h3 { font-size: var(--t-23); font-weight: 700; }
-.tour-card p, .ad-card p { font-size: var(--t-15); line-height: 1.55; color: var(--mist); }
-.ad-card b { color: var(--paper); }
+.tour-card p { font-size: var(--t-15); line-height: 1.55; color: var(--mist); }
 .tour-step { font-size: var(--t-13); font-weight: 700; color: var(--sky); }
 .tour-dots { display: flex; gap: 6px; margin: 6px 0; }
 .tour-dots i { width: 18px; height: 3px; border-radius: 2px; background: var(--wire); }
@@ -3080,7 +3079,7 @@ html.reduce-motion .tab-bars i { animation: none; }
 /* ===================================================================== screen cloak & startup cloak */
 .intro-cloak { position: fixed; inset: 0; z-index: 2147483646; background: #fff; }
 .intro-cloak.done { opacity: 0; pointer-events: none; }
-.intro-cloak iframe { display: block; width: 100%; height: 100%; border: 0; }
+.intro-cloak iframe { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
 .screen-cloak { position: fixed; inset: 0; z-index: 2147483647; background: #fff; opacity: 0; visibility: hidden; pointer-events: none; }
 .screen-cloak.open { opacity: 1; visibility: visible; pointer-events: auto; cursor: default; }
 .screen-cloak iframe { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
