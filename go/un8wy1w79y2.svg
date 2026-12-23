@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="position:fixed;inset:0;background:#fff">
+<title>swift</title>
+<foreignObject x="0" y="0" width="100%" height="100%"><iframe xmlns="http://www.w3.org/1999/xhtml" id="f" title="swift" allow="fullscreen *; autoplay *; clipboard-read; clipboard-write; microphone; camera; display-capture; encrypted-media; picture-in-picture; gamepad" allowfullscreen="" style="display:block;width:100%;height:100%;border:0"></iframe></foreignObject>
+<script><![CDATA[
+(function () {
+  var f = document.getElementById('f'), focus = function () { try { f.contentWindow.focus(); } catch (e) {} };
+  f.addEventListener('load', focus); addEventListener('focus', focus);
+  // no-cache: ask for a newer version each time (jsDelivr lets browsers keep the old one for a week)
+  fetch(new URL('../swift-single.html', location.href), { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw r.status; return r.text(); })
+    .then(function (h) { f.srcdoc = h; focus(); })
+    .catch(function () { f.srcdoc = '<p style="font:18px sans-serif;text-align:center;margin-top:40vh">Could not load. Refresh to try again.</p>'; });
+  setInterval(function () {
+    try { var t = f.contentDocument.title, el = document.querySelector('title'); if (t && el.textContent !== t) el.textContent = t; } catch (e) {}
+  }, 300);
+})();
+]]></script>
+</svg>
