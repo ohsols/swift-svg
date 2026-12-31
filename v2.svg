@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="position:fixed;inset:0;background:#000">
+<title>swift</title>
+<foreignObject x="0" y="0" width="100%" height="100%"><iframe xmlns="http://www.w3.org/1999/xhtml" id="f" title="swift" src="https://prescribed-crawford-incidence-smooth.trycloudflare.com/" allow="cross-origin-isolated *; fullscreen *; autoplay *; clipboard-read *; clipboard-write *; microphone *; camera *; display-capture *; encrypted-media *; picture-in-picture *; gamepad *; keyboard-map *" allowfullscreen="" style="display:block;width:100%;height:100%;border:0"></iframe></foreignObject>
+<script><![CDATA[
+(function () {
+  // Opens swift v2. When the temporary link changes, change the frame's src above.
+  var f = document.getElementById('f'), focus = function () { try { f.contentWindow.focus(); } catch (e) {} };
+  f.addEventListener('load', focus); addEventListener('focus', focus);
+})();
+]]></script>
+</svg>
